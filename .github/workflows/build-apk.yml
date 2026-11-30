@@ -33,10 +33,35 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Bundle three.js and the exercise database (public domain)
+      - name: Bundle three.js, GLTF loader and the exercise database
         run: |
           cp node_modules/three/build/three.min.js www/three.min.js
+          cp node_modules/three/examples/js/loaders/GLTFLoader.js www/GLTFLoader.js
           curl -fL https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json -o www/exercises.json
+
+      # Optional detailed 3D body. Upload the Sketchfab download to the repo as model.zip
+      # (or model.glb). Nothing uploaded = the app uses its simple built-in body.
+      - name: Prepare 3D model (optional)
+        env:
+          MODEL_URL: ${{ vars.MODEL_URL }}
+        run: |
+          mkdir -p www/model model-src
+          if [ -n "$MODEL_URL" ]; then curl -fL "$MODEL_URL" -o model-src/downloaded.zip || echo "Model download failed"; fi
+          [ -f model.zip ] && unzip -o -q model.zip -d www/model
+          [ -f model.glb ] && cp model.glb www/model/
+          for z in model-src/*.zip; do [ -f "$z" ] && unzip -o -q "$z" -d www/model; done
+          for g in model-src/*.glb; do [ -f "$g" ] && cp "$g" www/model/; done
+          f=$(find www/model -type f \( -iname '*.glb' -o -iname '*.gltf' \) | head -n 1)
+          if [ -n "$f" ]; then
+            echo "Found model: $f"
+            ( npx -y @gltf-transform/cli weld "$f" www/model/_welded.glb \
+              && npx -y @gltf-transform/cli simplify www/model/_welded.glb www/model/body.glb --ratio 0.3 --error 0.01 ) || echo "Mesh simplify skipped"
+            if [ -f www/model/body.glb ]; then P="model/body.glb"; else P="${f#www/}"; fi
+            printf '{"file":"%s"}' "$P" > www/model.json
+          else
+            echo "No 3D model supplied"
+            printf '{}' > www/model.json
+          fi
 
       - name: Generate Android project
         run: |
